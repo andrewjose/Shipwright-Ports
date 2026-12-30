@@ -22,7 +22,6 @@ jobs:
           git -C libultraship apply ../CMake/patches/libultraship-android-fullscreen.patch
           cmake -P CMake/ControllerHudInputSupport.cmake
           cmake -DANDROID=ON -P CMake/DualScreenRenderSupport.cmake
-          git -C libultraship apply ../CMake/patches/libultraship-android-wake.patch
       - name: Install host dependencies
         run: |
           sudo apt-get update
