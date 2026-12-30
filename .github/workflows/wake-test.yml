@@ -1,0 +1,60 @@
+# Test APK for the Android wake-from-sleep fix. Installs beside the normal app.
+# Signs with a key generated on each run, so uninstall the old test app before installing a newer one.
+name: Wake fix test APK
+on:
+  push:
+    branches: [fix/wake-tiny-window]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Apply Android engine support and the wake fix
+        run: |
+          git -C libultraship apply ../CMake/patches/libultraship-android.patch
+          git -C libultraship apply --ignore-space-change ../CMake/patches/libultraship-powervr.patch
+          git -C libultraship apply ../CMake/patches/libultraship-android-fullscreen.patch
+          cmake -P CMake/ControllerHudInputSupport.cmake
+          cmake -DANDROID=ON -P CMake/DualScreenRenderSupport.cmake
+          git -C libultraship apply ../CMake/patches/libultraship-android-wake.patch
+      - name: Install host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libzip-dev libpng-dev zlib1g-dev
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android toolchain
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;26.0.10792818" "cmake;3.31.5" "platforms;android-31" "build-tools;35.0.0"
+      - name: Build Android Vulkan shader compiler
+        run: |
+          shaderc=$(bash scripts/build-android-shaderc.sh "$ANDROID_HOME/ndk/26.0.10792818" "$RUNNER_TEMP/shaderc")
+          echo "SOH_VULKAN_SHADERC=$shaderc" >> "$GITHUB_ENV"
+      - name: Generate support archive
+        run: |
+          cmake -S . -B build-host-tools -G Ninja -DSOH_TOOLS_ONLY=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-host-tools --target GenerateSohOtr --parallel 4
+      - name: Build test APK
+        env:
+          CMAKE_BUILD_PARALLEL_LEVEL: '4'
+        run: |
+          keytool -genkeypair -keystore "$RUNNER_TEMP/test.jks" -storepass android -keypass android -alias test -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Test build"
+          cd Android
+          ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/test.jks" ANDROID_KEYSTORE_PASSWORD=android ANDROID_KEY_ALIAS=test ANDROID_KEY_PASSWORD=android \
+            ./gradlew :app:prepareAndroidSupportAssets :app:assembleRelease -PsohApplicationId=com.linkzenic.soh.waketest --console=plain --max-workers=4
+      - name: Publish prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          FILE="SoH-9.3.3-ports.6-wake-fix-test${GITHUB_RUN_NUMBER}.apk"
+          cp "$(find Android/app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)" "$FILE"
+          gh release create "wake-test${GITHUB_RUN_NUMBER}" "$FILE" --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
+            --title "Wake fix test ${GITHUB_RUN_NUMBER}" --notes "Test build based on 9.3.3-ports.6. Not a release."

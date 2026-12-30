@@ -1,0 +1,25 @@
+--- a/src/fast/backends/gfx_sdl2.cpp
++++ b/src/fast/backends/gfx_sdl2.cpp
+@@ -562,6 +562,22 @@
+ #endif
+     SDL_GL_GetDrawableSize(mWnd, static_cast<int*>((void*)width), static_cast<int*>((void*)height));
+ #endif
++#ifdef __ANDROID__
++    // Waking from sleep can leave a placeholder size (seen as a 64x64 viewport). Keep the last good one.
++    static uint32_t lastWidth = 0, lastHeight = 0, seenWidth = 0, seenHeight = 0;
++    if (*width != seenWidth || *height != seenHeight) {
++        seenWidth = *width;
++        seenHeight = *height;
++        SPDLOG_INFO("WakeFix: surface size is {}x{}", *width, *height);
++    }
++    if (*width > 64 && *height > 64) {
++        lastWidth = *width;
++        lastHeight = *height;
++    } else if (lastWidth != 0) {
++        *width = lastWidth;
++        *height = lastHeight;
++    }
++#endif
+     SDL_GetWindowPosition(mWnd, static_cast<int*>(posX), static_cast<int*>(posY));
+ }
+ 
